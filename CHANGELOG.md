@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Fixed Unity stalling right after attach and after each Domain Reload/hot-reload patch. The
+  `sourceFileMap` entry `"./" → project root` is parsed by ReSharper as an empty prefix that matches
+  every path, so each absolute `Assets/` path failed with an `InvalidPathException` logged with full
+  stack traces (~16k exceptions, ~50MB of log, ~20s of a busy debugger on an ~8k-file project). The
+  map is now only passed when the Unity project sits in a workspace subfolder; when the workspace is
+  the project root, ReSharper's own relative-path resolver already maps `./Packages/…` and
+  `./Library/PackageCache/…` onto the solution directory.
+
 ## 0.3.0
 
 - Added macOS and Linux support. All OS-specific code now lives behind a `PlatformAdapter`

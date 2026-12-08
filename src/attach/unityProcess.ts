@@ -25,7 +25,7 @@ function isBatchMode(commandLine: string): boolean {
 	return /(?:^|\s)-batchmode(?:\s|$)/i.test(commandLine);
 }
 
-function normalizePath(p: string): string {
+export function normalizePath(p: string): string {
 	return path.resolve(p).replace(/\\/g, '/').toLowerCase().replace(/\/$/, '');
 }
 

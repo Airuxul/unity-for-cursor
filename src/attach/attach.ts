@@ -2,7 +2,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { getPlatform } from '../platform';
 import { probeDebuggerAgent } from './agentProbe';
-import { resolveDebugCandidates, UnityDebugCandidate } from './unityProcess';
+import { normalizePath, resolveDebugCandidates, UnityDebugCandidate } from './unityProcess';
 import { discoverPlayers, PlayerCandidate } from './discoverPlayers';
 import { AttachTarget, attachSessionName, attachTargetLabel } from './attachTarget';
 
@@ -126,21 +126,27 @@ async function ensureAgentReady(target: AttachTarget): Promise<boolean> {
 }
 
 // Unity writes sequence-point paths for package code relative to the project root
-// ("./Packages/…", "./Library/PackageCache/…"); Assets/ scripts are absolute. Without this map
-// ReSharper can't resolve the relative ones, so breakpoints in package code never bind.
+// ("./Packages/…"); Assets/ scripts are absolute. ReSharper's RelativePathsResolver already joins
+// relative paths onto the solution directory, so the map is only needed for a project in a
+// workspace subfolder. ReSharper parses the "./" key as an empty prefix matching every path, so
+// each absolute path throws InvalidPathException (~20s of debugger work on an ~8k-file project).
 // Only known for Editor targets: a Player doesn't announce which project it was built from.
-function sourceFileMapFor(projectPath: string): Record<string, string> {
+function sourceFileMapFor(projectPath: string, workspacePath: string): Record<string, string> | undefined {
+	if (normalizePath(projectPath) === normalizePath(workspacePath)) {
+		return undefined;
+	}
 	return { './': path.resolve(projectPath) + path.sep };
 }
 
-function toDebugConfiguration(target: AttachTarget): vscode.DebugConfiguration {
+function toDebugConfiguration(target: AttachTarget, workspacePath: string): vscode.DebugConfiguration {
+	const sourceFileMap = target.kind === 'editor' ? sourceFileMapFor(target.projectPath, workspacePath) : undefined;
 	return {
 		type: 'mono',
 		request: 'attach',
 		name: attachSessionName(target),
 		address: debuggerHost(target),
 		port: target.port,
-		...(target.kind === 'editor' ? { sourceFileMap: sourceFileMapFor(target.projectPath) } : {}),
+		...(sourceFileMap ? { sourceFileMap } : {}),
 		// ReSharper prints one Debug Console line per loaded assembly / missing symbol / thread
 		// (700+ lines for a mid-size project) and the console would pop open on every attach.
 		// It stays available from the panel; it just doesn't steal focus.
@@ -149,7 +155,7 @@ function toDebugConfiguration(target: AttachTarget): vscode.DebugConfiguration {
 }
 
 async function startAttachSession(target: AttachTarget, folder: vscode.WorkspaceFolder): Promise<boolean> {
-	const started = await vscode.debug.startDebugging(folder, toDebugConfiguration(target));
+	const started = await vscode.debug.startDebugging(folder, toDebugConfiguration(target, folder.uri.fsPath));
 	if (!started) {
 		vscode.window.showErrorMessage(
 			`Unity for Cursor: attach 到 ${attachTargetLabel(target)} 未能启动。请确认 "C# by ReSharper" 是当前唯一注册的 ` +
